@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>تتبع موقعي الآمن</title>
+    <style>
+        body { font-family: 'Arial', sans-serif; text-align: center; padding: 30px; background-color: #f4f4f9; }
+        .container { background: white; padding: 40px; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 600px; margin: auto; }
+        h1 { color: #333; }
+        button { background-color: #4CAF50; color: white; padding: 15px 30px; border: none; border-radius: 8px; cursor: pointer; font-size: 18px; margin-top: 20px; transition: background-color 0.3s; }
+        button:hover { background-color: #45a049; }
+        #statusMessage { margin-top: 20px; padding: 15px; border-radius: 5px; display: none; }
+        .success { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .error { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>أهلاً بك في خدمة التتبع الذكي!</h1>
+        <p>للتأكد من موقعك الآن، اضغط على الزر أدناه. سيتم إرسال موقعك مباشرة ليتم تسجيله!</p>
+
+        <button id="getLocationButton">تحديد موقعي وإرساله الآن</button>
+
+        <div id="statusMessage">جاري العمل...</div>
+    </div>
+
+    <script>
+        // ************************************************************
+        // *** *** هذا هو أهم جزء: عنوان السيرفر المحلي الخاص بك *** ***
+        // ************************************************************
+        const SERVER_URL = 'http://127.0.0.1:5000/submit_location'; 
+
+        const statusMessage = document.getElementById('statusMessage');
+        const getLocationButton = document.getElementById('getLocationButton');
+
+        getLocationButton.addEventListener('click', getLocationAndRequest);
+
+        function getLocationAndRequest() {
+            // 1. إعدادات التحقق
+            getLocationButton.disabled = true;
+            statusMessage.style.display = 'block';
+            statusMessage.className = '';
+            statusMessage.textContent = '... بدء عملية التتبع: انتظار موافقة المتصفح على الموقع.';
+
+            // 2. فحص جاهزية الميزة
+            if (!("geolocation" in navigator)) {
+                handleLocationError({ code: 0, message: "المتصفح غير مدعوم: لا يدعم خاصية تحديد الموقع الجغرافي." });
+                return;
+            }
+
+            // 3. طلب الموقع النشط (هنا تظهر النافذة المنبثقة للموافقة)
+            navigator.geolocation.getCurrentPosition(
+                // --- دالة النجاح (Success Callback) ---
+                (position) => {
+                    const lat = position.coords.latitude;
+                    const lon = position.coords.longitude;
+
+                    // عند النجاح، نرسل البيانات مباشرة للسيرفر
+                    sendLocationToServer(lat, lon);
+                },
+                // --- دالة الفشل (Error Callback) ---
+                (error) => {
+                    // هذه الدالة تُستدعى تحديداً عند رفض المستخدم أو عند فشل النظام
+                    handleLocationError(error);
+                },
+                // --- خيارات الطلب (Parameters) ---
+                {
+                    enableHighAccuracy: true, // محاولة الحصول على أدق قراءة ممكنة
+                    timeout: 15000, // مهلة زمنية أطول قليلاً (15 ثانية)
+                    maximumAge: 0 // لا نعتمد على قراءات مخزنة مؤخراً
+                }
+            );
+        }
+
+        function sendLocationToServer(latitude, longitude) {
+            // يتم تنفيذ هذا الكود فقط بعد أن يوافق المستخدم
+            fetch(SERVER_URL, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ 
+                    latitude: latitude, 
+                    longitude: longitude 
+                }),
+            })
+            .then(response => {
+                if (!response.ok) {
+                    // إذا كان السيرفر يرد بخطأ 4xx أو 5xx
+                    throw new Error(`HTTP error! Status: ${response.status}`);
+                }
+                return response.json();
+            })
+            .then(data => {
+                if (data.status === 'success') {
+                    statusMessage.className = 'success';
+                    statusMessage.textContent = `✅ نجاح! تم تتبعك بنجاح. ${data.message}`;
+                } else {
+                    statusMessage.className = 'error';
+                    statusMessage.textContent = `❌ فشل في الإرسال: ${data.message || 'خطأ غير معروف من الخادم'}`;
+                }
+                getLocationButton.disabled = false;
+            })
+            .catch(error => {
+                // هنا نلتقط أي مشاكل في الاتصال بالسيرفر
+                console.error('Error submitting data to server:', error);
+                statusMessage.className = 'error';
+                statusMessage.textContent = `🚨 فشل في الاتصال بالسيرفر (${error.message}). تأكد من تشغيله محلياً.`;
+                getLocationButton.disabled = false;
+            });
+        }
+
+        function handleLocationError(error) {
+            let errorMessage = "حدث خطأ غير محدد أثناء محاولة التتبع.";
+            let detailedReason = "";
+
+            switch(error.code) {
+                case 1:
+                    // هذا هو الرفض الفعلي للمستخدم
+                    errorMessage = "🛑 تم رفض الموقع: أنت أو المتصفح رفضتم مشاركة الموقع.";
+                    detailedReason = "للتتبع، يجب أن توافق على طلب الموقع من المتصفح.";
+                    break;
+                case 2:
+                    // فشل التقاط الإشارة
+                    errorMessage = "📡 غير متاح: لا توجد إشارة GPS قوية متاحة حالياً.";
+                    detailedReason = "حاول التحرك لمكان مفتوح أو انتظر قليلاً.";
+                    break;
+                case 3:
+                    // انتهاء المهلة
+                    errorMessage = "⏳ انتهت المهلة: لم يتم العثور على الموقع خلال الوقت المحدد.";
+                    detailedReason = "قد يكون هناك ضعف في الإشارة.";
+                    break;
+                case 0:
+                    // خطأ عام غير مُصنف
+                    errorMessage = "💥 خطأ عام في الموقع.";
+                    detailedReason = "تحقق من إعدادات المتصفح.";
+                    break;
+            }
+
+            // يتم عرض الرسالة الرئيسية (التي تظهر للمستخدم) ورسالة الشرح (أكثر تفصيلاً)
+            statusMessage.className = 'error';
+            statusMessage.textContent = errorMessage;
+            // يمكنك إضافة جزء في صفحة الويب لطباعة detailedReason لمزيد من المعلومات
+
+            getLocationButton.disabled = false;
+        }
+    </script>
+</body>
+</html>
